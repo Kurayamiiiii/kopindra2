@@ -576,20 +576,27 @@
   </div>
 </section>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   var $=function(s) {
     return document.querySelector(s)
   };
-  // Use only the public key here; database access is restricted by row-level security.
-  var SUPABASE_URL='';
-  var SUPABASE_ANON_KEY='';
-  var supabaseClient=null;
-  var anggotaChannel=null;
   var currentView='';
+  var anggotaRefreshTimer=null;
   var showAuthMessage=function(message) {
     $('#authMessage').textContent=message;
   };
+  function apiRequest(path,options) {
+    options=options||{};
+    options.headers=Object.assign({'Content-Type':'application/json'},options.headers||{});
+    return fetch(path,options).then(function(response) {
+      return response.json().catch(function() {
+        return {}
+      }).then(function(data) {
+        if(!response.ok) throw new Error(data.error||'Permintaan gagal ('+response.status+').');
+        return data
+      })
+    })
+  }
   var rp=function(n) {
     return 'Rp '+Number(n).toLocaleString('id-ID')
   };
@@ -909,13 +916,9 @@
       function loadAnggota() {
         if(currentView!=='Anggota'||!$('#dataMessage')) return;
         $('#dataMessage').textContent='Memuat data anggota...';
-        supabaseClient.from('anggota').select('nomor_anggota,nama,fakultas,bergabung,status').order('created_at',{ascending:false}).then(function(result) {
+        apiRequest('/api/anggota').then(function(data) {
           if(currentView!=='Anggota'||!$('#dataMessage')) return;
-          if(result.error) {
-            $('#dataMessage').textContent='Gagal memuat data anggota: '+result.error.message;
-            return
-          }
-          d.rows=result.data.map(function(row) {
+          d.rows=data.anggota.map(function(row) {
             return [row.nomor_anggota,row.nama,row.fakultas,formatDate(row.bergabung),row.status]
           });
           $('#dataMessage').textContent=d.rows.length+' anggota tersimpan di database.';
@@ -932,19 +935,18 @@
           var submitButton=e.target.querySelector('button[type="submit"]');
           submitButton.disabled=true;
           $('#dataMessage').textContent='Menyimpan anggota...';
-          supabaseClient.from('anggota').insert({
+          apiRequest('/api/anggota',{
+            method:'POST',
+            body:JSON.stringify({
             nomor_anggota:row[0],
             nama:row[1],
             fakultas:row[2],
             bergabung:row[3],
             status:row[4]
-          }).then(function(result) {
+            })
+          }).then(function() {
             submitButton.disabled=false;
             if(currentView!=='Anggota') return;
-            if(result.error) {
-              $('#dataMessage').textContent='Gagal menyimpan anggota: '+result.error.message;
-              return
-            }
             e.target.reset();
             loadAnggota()
           }).catch(function(error) {
@@ -957,15 +959,7 @@
       };
       if(isAnggota) {
         loadAnggota();
-        anggotaChannel=supabaseClient.channel('anggota-live-'+Date.now()).on('postgres_changes',{
-          event:'*',
-          schema:'public',
-          table:'anggota'
-        },loadAnggota).subscribe(function(status,error) {
-          if(currentView==='Anggota'&&(status==='CHANNEL_ERROR'||status==='TIMED_OUT')) {
-            $('#dataMessage').textContent='Pembaruan langsung gagal: '+(error?error.message:status)
-          }
-        })
+        anggotaRefreshTimer=setInterval(loadAnggota,15000);
       }
       else draw();
     },0);
@@ -988,9 +982,9 @@
   }
   function render(name) {
     currentView=name;
-    if(anggotaChannel) {
-      supabaseClient.removeChannel(anggotaChannel);
-      anggotaChannel=null
+    if(anggotaRefreshTimer) {
+      clearInterval(anggotaRefreshTimer);
+      anggotaRefreshTimer=null
     }
     $('#nav').innerHTML=MENU.map(function(m) {
       return '<button type="button" data-m="'+m+'"'+(m===name?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+ICON[m]+'"/></svg>'+m+'</button>'
@@ -1006,82 +1000,47 @@
   };
   function verifyAdmin(session) {
     if(!session) {
-      if(anggotaChannel) {
-        supabaseClient.removeChannel(anggotaChannel);
-        anggotaChannel=null
-      }
       $('#authGate').hidden=false;
       $('.app').hidden=true;
       showAuthMessage('Masuk dengan akun admin untuk membuka aplikasi.');
       return
     }
-    supabaseClient.from('admin_users').select('user_id').eq('user_id',session.user.id).maybeSingle().then(function(result) {
-      if(result.error) {
-        showAuthMessage('Gagal memeriksa hak akses admin: '+result.error.message);
-        return
-      }
-      if(!result.data) {
-        showAuthMessage('Akun ini belum diberi akses admin. Hubungi pengelola database.');
-        supabaseClient.auth.signOut();
-        return
-      }
-      $('#authGate').hidden=true;
-      $('.app').hidden=false;
-      render('Dashboard')
-    }).catch(function(error) {
-      showAuthMessage('Gagal memeriksa hak akses admin: '+error.message)
-    })
+    $('#authGate').hidden=true;
+    $('.app').hidden=false;
+    render('Dashboard')
   }
-  if(!SUPABASE_URL||!SUPABASE_ANON_KEY) {
-    $('#loginForm').hidden=true;
-    showAuthMessage('Database belum dikonfigurasi. Isi SUPABASE_URL dan SUPABASE_ANON_KEY di bagian awal skrip, lalu jalankan supabase-schema.sql di Supabase.')
-  } else if(!window.supabase) {
-    $('#loginForm').hidden=true;
-    showAuthMessage('Library Supabase tidak dapat dimuat. Periksa koneksi internet atau pemblokir konten.')
-  } else {
-    supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
-    $('#loginForm').onsubmit=function(e) {
-      e.preventDefault();
-      var fd=new FormData(e.target);
-      var button=e.target.querySelector('button[type="submit"]');
-      button.disabled=true;
-      showAuthMessage('Memeriksa akun admin...');
-      supabaseClient.auth.signInWithPassword({
+  $('#loginForm').onsubmit=function(e) {
+    e.preventDefault();
+    var fd=new FormData(e.target);
+    var button=e.target.querySelector('button[type="submit"]');
+    button.disabled=true;
+    showAuthMessage('Memeriksa akun admin...');
+    apiRequest('/api/auth/login',{
+      method:'POST',
+      body:JSON.stringify({
         email:fd.get('email'),
         password:fd.get('password')
-      }).then(function(result) {
-        button.disabled=false;
-        if(result.error) {
-          showAuthMessage('Gagal masuk: '+result.error.message);
-          return
-        }
-        verifyAdmin(result.data.session)
-      }).catch(function(error) {
-        button.disabled=false;
-        showAuthMessage('Gagal masuk: '+error.message)
       })
-    };
-    $('#logout').onclick=function() {
-      supabaseClient.auth.signOut().then(function(result) {
-        if(result.error) {
-          showAuthMessage('Gagal keluar: '+result.error.message);
-          return
-        }
-        verifyAdmin(null)
-      }).catch(function(error) {
-        showAuthMessage('Gagal keluar: '+error.message)
-      })
-    };
-    supabaseClient.auth.getSession().then(function(result) {
-      if(result.error) {
-        showAuthMessage('Gagal memeriksa sesi: '+result.error.message);
-        return
-      }
-      verifyAdmin(result.data.session)
+    }).then(function(data) {
+      button.disabled=false;
+      verifyAdmin(data.admin)
     }).catch(function(error) {
-      showAuthMessage('Gagal memeriksa sesi: '+error.message)
+      button.disabled=false;
+      showAuthMessage('Gagal masuk: '+error.message)
     })
-  }
+  };
+  $('#logout').onclick=function() {
+    apiRequest('/api/auth/logout',{method:'POST'}).then(function() {
+      verifyAdmin(null)
+    }).catch(function(error) {
+      showAuthMessage('Gagal keluar: '+error.message)
+    })
+  };
+  apiRequest('/api/auth/session').then(function(data) {
+    verifyAdmin(data.admin)
+  }).catch(function(error) {
+    showAuthMessage('Gagal memeriksa sesi: '+error.message)
+  });
 </script>
 
 </body>
