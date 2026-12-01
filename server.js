@@ -12,7 +12,9 @@ const session = require('express-session');
 const helmet = require('helmet');
 const { Pool } = require('pg');
 
-const requiredEnvironment = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'SESSION_SECRET'];
+const requiredEnvironment = process.env.DATABASE_URL
+  ? ['SESSION_SECRET']
+  : ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'SESSION_SECRET'];
 const missingEnvironment = requiredEnvironment.filter((key) => !process.env[key]);
 if (missingEnvironment.length) {
   throw new Error(`Missing required environment variables: ${missingEnvironment.join(', ')}`);
@@ -22,11 +24,15 @@ if (process.env.SESSION_SECRET.length < 32) {
 }
 
 const pool = new Pool({
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 5432),
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
+  ...(process.env.DATABASE_URL
+    ? { connectionString: process.env.DATABASE_URL }
+    : {
+        host: process.env.DB_HOST,
+        port: Number(process.env.DB_PORT || 5432),
+        database: process.env.DB_NAME,
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD
+      }),
   ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
   max: 10,
   connectionTimeoutMillis: 5000

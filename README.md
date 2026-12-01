@@ -22,6 +22,23 @@ Copy-Item .env.example .env
 
 Untuk HTTPS di produksi, letakkan reverse proxy TLS di depan aplikasi dan atur `TRUST_PROXY=true` bila proxy tersebut meneruskan header proxy standar.
 
+## Deploy ke Railway
+
+Railway dapat membangun aplikasi dari `Dockerfile` dan menyediakan PostgreSQL terkelola. Seluruh aplikasi (halaman, API, dan database) berjalan pada satu origin, sehingga sesi login tidak bergantung pada cookie lintas situs. Repository tetap berada di GitHub; gunakan domain Railway untuk membuka aplikasi, bukan URL GitHub Pages.
+
+1. Buat project Railway dan deploy repository ini dari GitHub. Railway mendeteksi `Dockerfile` secara otomatis.
+2. Tambahkan layanan PostgreSQL ke project yang sama.
+3. Pada Variables layanan aplikasi, atur:
+   - `DATABASE_URL=${{Postgres.DATABASE_URL}}` — ganti `Postgres` dengan nama layanan database jika berbeda.
+   - `SESSION_SECRET` — nilai acak minimal 32 karakter. Contoh untuk membuat nilai acak dengan Node.js: `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"`.
+   - `TRUST_PROXY=true` agar cookie sesi aman bekerja di belakang HTTPS proxy Railway.
+
+   Jangan masukkan kredensial ke repository. `DATABASE_URL` harus merujuk ke variable dari layanan PostgreSQL, bukan disalin ke file.
+4. Deploy layanan aplikasi, lalu buat domain publik HTTPS di **Settings → Networking → Public Networking**.
+5. Untuk membuat admin di database Railway, pasang Railway CLI dan dependency proyek (`npm install`; di PowerShell gunakan `npm.cmd install` bila perlu), lalu login dan tautkan terminal ke project serta layanan aplikasi. Jalankan `railway run node create-admin.js`, kemudian masukkan email dan kata sandi admin saat diminta.
+
+Untuk konfigurasi database di luar Docker, aplikasi dan script admin menerima `DATABASE_URL`; konfigurasi `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, dan `DB_PASSWORD` tetap didukung.
+
 ## Menjalankan tanpa Docker
 
 Gunakan Node.js 20 atau lebih baru dan PostgreSQL yang dapat diakses dari mesin aplikasi. Salin `.env.example` menjadi `.env`, lalu isi variabel `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, dan `DB_PASSWORD` sesuai server PostgreSQL Anda. Jalankan:

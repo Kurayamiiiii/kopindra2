@@ -6,11 +6,16 @@ const { Pool } = require('pg');
 const readline = require('node:readline');
 
 const pool = new Pool({
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 5432),
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD
+  ...(process.env.DATABASE_URL
+    ? { connectionString: process.env.DATABASE_URL }
+    : {
+        host: process.env.DB_HOST,
+        port: Number(process.env.DB_PORT || 5432),
+        database: process.env.DB_NAME,
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD
+      }),
+  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: true } : undefined
 });
 
 function ask(prompt) {
@@ -57,8 +62,9 @@ function askPassword(prompt) {
 }
 
 async function main() {
-  if (!process.env.DB_HOST || !process.env.DB_NAME || !process.env.DB_USER || !process.env.DB_PASSWORD) {
-    throw new Error('Set DB_HOST, DB_NAME, DB_USER, and DB_PASSWORD before creating an admin.');
+  if (!process.env.DATABASE_URL &&
+      (!process.env.DB_HOST || !process.env.DB_NAME || !process.env.DB_USER || !process.env.DB_PASSWORD)) {
+    throw new Error('Set DATABASE_URL or DB_HOST, DB_NAME, DB_USER, and DB_PASSWORD before creating an admin.');
   }
 
   const email = (await ask('Email admin: ')).toLowerCase();
